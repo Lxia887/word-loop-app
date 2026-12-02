@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>单词循环朗读</title>
+<style>
+  *{box-sizing:border-box}
+  :root{
+    --bg:#f4f6f9;--card:#fff;--text:#171a1f;--muted:#78808a;
+    --primary:#2563eb;--primary-d:#1d4ed8;--border:#e4e8ee;
+  }
+  body{
+    margin:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",Segoe UI,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1040px;margin:0 auto;padding:28px 16px 64px}
+  header{margin-bottom:18px}
+  h1{font-size:19px;margin:0;letter-spacing:.3px}
+  .sub{color:var(--muted);font-size:13px;margin-top:6px}
+  .grid{display:grid;grid-template-columns:1.05fr .95fr;gap:16px;align-items:start}
+  @media(max-width:780px){.grid{grid-template-columns:1fr}}
+  .card{
+    background:var(--card);border-radius:14px;padding:18px;
+    box-shadow:0 1px 2px rgba(16,24,40,.04),0 8px 24px -12px rgba(16,24,40,.12);
+  }
+  .card h2{font-size:12px;font-weight:600;color:var(--muted);margin:0 0 12px;letter-spacing:.8px;text-transform:uppercase}
+  textarea{
+    width:100%;height:300px;resize:vertical;padding:12px;border:1px solid var(--border);
+    border-radius:10px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:14px;line-height:1.7;color:var(--text);outline:none;background:#fcfdfe;
+  }
+  textarea:focus{border-color:var(--primary);background:#fff;box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .now{text-align:center;padding:22px 8px 20px;border-bottom:1px dashed var(--border);margin-bottom:18px}
+  .now .word{font-size:42px;font-weight:700;line-height:1.2;min-height:52px;word-break:break-word}
+  .now .zh{font-size:17px;color:var(--muted);margin-top:8px;min-height:24px}
+  .now .progress{margin-top:14px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;letter-spacing:.5px}
+  .controls{display:flex;gap:8px;flex-wrap:wrap}
+  button{
+    font:inherit;font-size:14px;padding:10px 16px;border-radius:10px;border:1px solid var(--border);
+    background:#fff;color:var(--text);cursor:pointer;transition:.15s;white-space:nowrap;
+  }
+  button:hover{background:#f7f9fc;border-color:#cfd6df}
+  button:active{transform:translateY(1px)}
+  button.primary{background:var(--primary);border-color:var(--primary);color:#fff;flex:1;min-width:110px;font-weight:600}
+  button.primary:hover{background:var(--primary-d);border-color:var(--primary-d)}
+  button.ghost{padding:8px 12px;font-size:13px;color:var(--muted)}
+  .settings{margin-top:18px;display:grid;gap:14px}
+  .field{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px}
+  .field label{color:#3b424b}
+  select,input[type=number]{
+    font:inherit;font-size:14px;padding:7px 10px;border-radius:8px;border:1px solid var(--border);
+    background:#fcfdfe;color:var(--text);outline:none;min-width:96px;
+  }
+  select:focus,input[type=number]:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+  input[type=range]{width:120px;accent-color:var(--primary)}
+  .switch{display:flex;align-items:center;gap:8px;cursor:pointer}
+  input[type=checkbox]{width:17px;height:17px;accent-color:var(--primary);cursor:pointer}
+  .tip{font-size:12px;color:var(--muted);margin-top:12px;line-height:1.6}
+  .tip.warn{color:#b45309}
+  .status{font-size:13px;color:var(--muted);margin-top:14px;text-align:center;min-height:20px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🔁 单词循环朗读</h1>
+    <div class="sub">每行一个词条，支持「单词 | 释义」格式 · 本地语音合成，无需联网</div>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h2>词表</h2>
+      <textarea id="words" spellcheck="false" autocomplete="off"
+        placeholder="apple|苹果&#10;banana|香蕉&#10;delicious|美味的"></textarea>
+      <div class="row">
+        <button class="ghost" id="btnSample">载入示例</button>
+        <button class="ghost" id="btnCount">统计词数</button>
+        <button class="ghost" id="btnClear">清空</button>
+      </div>
+      <div class="tip" id="voiceTip"></div>
+    </section>
+
+    <section class="card">
+      <h2>播放</h2>
+      <div class="now">
+        <div class="word" id="nowWord">—</div>
+        <div class="zh" id="nowZh"></div>
+        <div class="progress" id="progress">0 / 0</div>
+      </div>
+
+      <div class="controls">
+        <button class="primary" id="btnPlay">▶ 开始</button>
+        <button id="btnStop">■ 停止</button>
+        <button id="btnPrev" title="上一个（←）">⏮</button>
+        <button id="btnNext" title="下一个（→）">⏭</button>
+      </div>
+
+      <div class="settings">
+        <div class="field">
+          <label>循环模式</label>
+          <select id="mode">
+            <option value="loop">顺序循环</option>
+            <option value="random">随机循环</option>
+            <option value="once">只读一遍</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>每词重复</label>
+          <input type="number" id="repeat" min="1" max="10" value="2">
+        </div>
+        <div class="field">
+          <label>间隔（秒）</label>
+          <input type="number" id="gap" min="0" max="5" step="0.2" value="0.6">
+        </div>
+        <div class="field">
+          <label>语速</label>
+          <div style="display:flex;align-items:center;gap:8px">
+            <input type="range" id="rate" min="0.5" max="1.5" step="0.05" value="0.95">
+            <span id="rateVal" style="min-width:36px;text-align:right;color:var(--muted);font-size:13px">0.95</span>
+          </div>
+        </div>
+        <div class="field">
+          <label class="switch"><input type="checkbox" id="readZh" checked> 朗读中文释义</label>
+        </div>
+      </div>
+
+      <div class="status" id="status"></div>
+    </section>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const $ = id => document.getElementById(id);
+  const els = {
+    words: $('words'), nowWord: $('nowWord'), nowZh: $('nowZh'), progress: $('progress'),
+    status: $('status'), voiceTip: $('voiceTip'),
+    btnPlay: $('btnPlay'), btnStop: $('btnStop'), btnPrev: $('btnPrev'), btnNext: $('btnNext'),
+    mode: $('mode'), repeat: $('repeat'), gap: $('gap'), rate: $('rate'),
+    rateVal: $('rateVal'), readZh: $('readZh')
+  };
+
+  const SAMPLE = `apple|苹果
+banana|香蕉
+orange|橙子
+delicious|美味的
+important|重要的
+environment|环境
+experience|经历
+knowledge|知识
+comfortable|舒适的
+opportunity|机会`;
+
+  const STORAGE_KEY = 'word-loop-v1';
+
+  const state = {
+    words: [],        
+    index: 0,         
+    playing: false,
+    paused: false
+  };
+
+  let voices = [];
+  let resumeResolve = null;   
+  let inputTimer = null;
+
+  function parseWords(text) {
+    const out = [];
+    for (const raw of text.split('\n')) {
+      const line = raw.trim();
+      if (!line || line.startsWith('#')) continue;
+      out.push(splitLine(line));
+    }
+    return out;
+  }
+
+  function splitLine(line) {
+    const m = line.match(/^(.*?)\s*[|\t]\s*(.*)$/);
+    if (m && m[1].trim()) return { en: m[1].trim(), zh: m[2].trim() };
+
+    const idx = line.search(/[\u3400-\u9fff]/);
+    if (idx > 0) {
+      return {
+        en: line.slice(0, idx).replace(/[\s,，;；:：\-—]+$/, '').trim(),
+        zh: line.slice(idx).trim()
+      };
+    }
+    return { en: line, zh: '' };
+  }
+
+  function refreshVoices() {
+    if (!('speechSynthesis' in window)) return;
+    voices = speechSynthesis.getVoices() || [];
+    updateVoiceTip();
+  }
+
+  function pickVoice(lang) {
+    const prefix = lang.slice(0, 2).toLowerCase();
+    const list = voices.filter(v => v.lang.replace('_', '-').toLowerCase().startsWith(prefix));
+    if (!list.length) return null;
+    return list.find(v => v.localService) || list[0];
+  }
+
+  function updateVoiceTip() {
+    if (!('speechSynthesis' in window)) {
+      els.voiceTip.className = 'tip warn';
+      els.voiceTip.textContent = '当前浏览器不支持语音合成，请使用 Chrome / Edge / Safari。';
+      return;
+    }
+    if (!voices.length) {
+      els.voiceTip.className = 'tip';
+      els.voiceTip.textContent = '正在加载语音…';
+      return;
+    }
+    const hasEn = voices.some(v => v.lang.toLowerCase().startsWith('en'));
+    const hasZh = voices.some(v => v.lang.toLowerCase().startsWith('zh'));
+    const parts = [`检测到 ${voices.length} 个语音。`];
+    if (!hasZh) parts.push('⚠️ 未找到中文语音，释义将无法朗读（可在系统设置中安装中文语音包）。');
+    if (!hasEn) parts.push('⚠️ 未找到英文语音，发音可能不准确。');
+    els.voiceTip.className = 'tip' + (!hasZh && !hasEn ? ' warn' : '');
+    els.voiceTip.textContent = parts.join(' ');
+  }
+
+  function speak(text, lang, rate) {
+    return new Promise(resolve => {
+      if (!text || !('speechSynthesis' in window)) return resolve();
+
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = lang;
+      u.rate = rate;
+      u.pitch = 1;
+      u.volume = 1;
+      const v = pickVoice(lang);
+      if (v) u.voice = v;
+
+      let settled = false;
+      const done = () => { if (!settled) { settled = true; resolve(); } };
+      u.onend = done;
+      u.onerror = done;
+
+      speechSynthesis.speak(u);
+      setTimeout(done, 15000);  
+    });
+  }
+
+  function waitPause() {
+    if (!state.paused) return Promise.resolve();
+    return new Promise(res => { resumeResolve = res; });
+  }
+
+  async function sleep(ms) {
+    let left = ms;
+    while (left > 0 && state.playing) {
+      await waitPause();
+      if (!state.playing) return;
+      const step = Math.min(50, left);
+      await new Promise(r => setTimeout(r, step));
+      left -= step;
+    }
+  }
+
+  const readNumber = (el, def, min, max) => {
+    const n = Number(el.value);
+    if (!isFinite(n)) return def;
+    return Math.min(max, Math.max(min, n));
+  };
+
+  async function playLoop() {
+    state.playing = true;
+    state.paused = false;
+    updatePlayButton();
+    setStatus('');
+
+    const n = state.words.length;
+
+    while (state.playing) {
+      const i = state.index;
+      const w = state.words[i];
+      renderNow();
+
+      const rate   = readNumber(els.rate, 1, 0.3, 3);
+      const repeat = Math.round(readNumber(els.repeat, 1, 1, 20));
+      const gap    = readNumber(els.gap, 0, 0, 10) * 1000;
+
+      for (let r = 0; r < repeat; r++) {
+        if (!state.playing) break;
+
+        await waitPause();
+        await speak(w.en, 'en-US', rate);
+        if (!state.playing || state.index !== i) break;   
+
+        if (els.readZh.checked && w.zh) {
+          await sleep(gap);
+          if (!state.playing || state.index !== i) break;
+          await waitPause();
+          await speak(w.zh, 'zh-CN', rate);
+          if (!state.playing || state.index !== i) break;
+        }
+
+        if (r < repeat - 1) await sleep(gap);
+      }
+
+      if (!state.playing) break;
+      if (state.index !== i) continue;   
+
+      const mode = els.mode.value;
+      if (mode === 'random') {
+        if (n > 1) {
+          let next = i;
+          while (next === i) next = Math.floor(Math.random() * n);
+          state.index = next;
+        }
+      } else {
+        let next = i + 1;
+        if (next >= n) {
+          if (mode === 'once') break;
+          next = 0;
+        }
+        state.index = next;
+      }
+
+      await sleep(gap);
+    }
+
+    state.playing = false;
+    state.paused = false;
+    updatePlayButton();
+  }
+
+  function start() {
+    const list = parseWords(els.words.value);
+    if (!list.length) { setStatus('请先输入单词'); return; }
+    state.words = list;
+    if (state.index >= list.length) state.index = 0;
+    renderNow();
+    playLoop();
+  }
+
+  function pause() {
+    state.paused = true;
+    try { speechSynthesis.pause(); } catch (e) {}
+    updatePlayButton();
+    setStatus('已暂停');
+  }
+
+  function resume() {
+    state.paused = false;
+    try { speechSynthesis.resume(); } catch (e) {}
+    if (resumeResolve) { const r = resumeResolve; resumeResolve = null; r(); }
+    updatePlayButton();
+    setStatus('');
+  }
+
+  function stop() {
+    state.playing = false;
+    state.paused = false;
+    if (resumeResolve) { const r = resumeResolve; resumeResolve = null; r(); }
+    try { speechSynthesis.cancel(); } catch (e) {}
+    updatePlayButton();
+    setStatus('已停止');
+  }
+
+  function togglePlay() {
+    if (state.playing) {
+      state.paused ? resume() : pause();
+    } else {
+      start();
+    }
+  }
+
+  function jump(delta) {
+    if (!state.playing) {
+      state.words = parseWords(els.words.value);
+    }
+    const n = state.words.length;
+    if (!n) return;
+    state.index = (state.index + delta + n) % n;
+    if (state.playing) {
+      try { speechSynthesis.cancel(); } catch (e) {}
+    }
+    renderNow();
+  }
+
+  function renderNow() {
+    const w = state.words[state.index];
+    const total = state.words.length;
+    if (!w) {
+      els.nowWord.textContent = '—';
+      els.nowZh.textContent = '';
+      els.progress.textContent = `0 / ${total}`;
+      return;
+    }
+    els.nowWord.textContent = w.en;
+    els.nowZh.textContent = w.zh || '';
+    els.progress.textContent = `${state.index + 1} / ${total}`;
+  }
+
+  function updatePlayButton() {
+    if (state.playing && !state.paused) els.btnPlay.textContent = '⏸ 暂停';
+    else if (state.playing && state.paused) els.btnPlay.textContent = '▶ 继续';
+    else els.btnPlay.textContent = '▶ 开始';
+  }
+
+  function setStatus(t) { els.status.textContent = t; }
+
+  function save() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        text: els.words.value,
+        mode: els.mode.value,
+        repeat: els.repeat.value,
+        gap: els.gap.value,
+        rate: els.rate.value,
+        readZh: els.readZh.checked
+      }));
+    } catch (e) {}
+  }
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return false;
+      const d = JSON.parse(raw);
+      if (typeof d.text === 'string') els.words.value = d.text;
+      if (d.mode) els.mode.value = d.mode;
+      if (d.repeat) els.repeat.value = d.repeat;
+      if (d.gap != null) els.gap.value = d.gap;
+      if (d.rate) els.rate.value = d.rate;
+      if (typeof d.readZh === 'boolean') els.readZh.checked = d.readZh;
+      return true;
+    } catch (e) { return false; }
+  }
+
+  els.btnPlay.onclick = togglePlay;
+  els.btnStop.onclick = stop;
+  els.btnPrev.onclick = () => jump(-1);
+  els.btnNext.onclick = () => jump(1);
+
+  $('btnSample').onclick = () => {
+    els.words.value = SAMPLE;
+    els.words.dispatchEvent(new Event('input'));
+  };
+  $('btnClear').onclick = () => {
+    els.words.value = '';
+    els.words.dispatchEvent(new Event('input'));
+  };
+  $('btnCount').onclick = () => {
+    const list = parseWords(els.words.value);
+    setStatus(`共 ${list.length} 个词条`);
+  };
+
+  els.words.addEventListener('input', () => {
+    save();
+    clearTimeout(inputTimer);
+    inputTimer = setTimeout(() => {
+      if (state.playing) return;                 
+      state.words = parseWords(els.words.value);
+      if (state.index >= state.words.length) state.index = 0;
+      renderNow();
+    }, 250);
+  });
+
+  els.rate.addEventListener('input', () => {
+    els.rateVal.textContent = Number(els.rate.value).toFixed(2);
+    save();
+  });
+  [els.mode, els.repeat, els.gap, els.readZh].forEach(el => el.addEventListener('change', save));
+
+  document.addEventListener('keydown', e => {
+    const tag = (e.target.tagName || '').toUpperCase();
+    if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT') return;
+    if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+    else if (e.code === 'ArrowRight') { e.preventDefault(); jump(1); }
+    else if (e.code === 'ArrowLeft')  { e.preventDefault(); jump(-1); }
+  });
+
+  window.addEventListener('beforeunload', () => {
+    try { speechSynthesis.cancel(); } catch (e) {}
+  });
+
+  function init() {
+    if (!load()) els.words.value = SAMPLE;
+
+    els.rateVal.textContent = Number(els.rate.value).toFixed(2);
+    state.words = parseWords(els.words.value);
+    state.index = 0;
+    renderNow();
+    updatePlayButton();
+
+    if ('speechSynthesis' in window) {
+      refreshVoices();
+      if (speechSynthesis.addEventListener) {
+        speechSynthesis.addEventListener('voiceschanged', refreshVoices);
+      } else {
+        speechSynthesis.onvoiceschanged = refreshVoices;
+      }
+      setTimeout(refreshVoices, 300);
+      setTimeout(refreshVoices, 1500);
+    } else {
+      updateVoiceTip();
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
